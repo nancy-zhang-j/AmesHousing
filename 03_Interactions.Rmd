@@ -1,0 +1,207 @@
+---
+title: 'Ames Housing: Neighborhood Interactions'
+output: html_document
+date: "2026-11-29"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message=FALSE)
+library(tidyverse)
+library(emmeans)
+```
+
+# Import Data
+
+```{r importing}
+housing <- read_csv("data/train.csv", show_col_types=FALSE)
+
+housing <- housing %>%
+  mutate(Neighborhood = factor(Neighborhood),
+         HouseAge = YrSold - YearBuilt,
+         LogPrice=log(SalePrice))
+```
+
+# Data Preparation
+
+```{r model-data}
+#Use the same observations for all models
+reg_data <- housing %>%
+  select(SalePrice, LogPrice, Neighborhood, GrLivArea, OverallQual,
+         HouseAge, GarageCars, TotalBsmtSF, FullBath, LotArea, YrSold) %>%
+  filter(SalePrice > 0, GrLivArea > 0) %>%
+  drop_na() %>%
+  droplevels()
+
+nrow(housing)
+nrow(reg_data)
+```
+
+```{r reference}
+#Most common neighborhood as the reference
+ref <- names(which.max(table(reg_data$Neighborhood)))
+reg_data$Neighborhood <- relevel(reg_data$Neighborhood, ref=ref)
+ref
+```
+
+# Neighborhood Sample Sizes and Variation
+
+```{r neighborhood-samples}
+nbhd <- reg_data %>%
+  group_by(Neighborhood) %>%
+  summarise(n = n(), AreaSD = sd(GrLivArea),
+            QualitySD = sd(OverallQual), AgeSD = sd(HouseAge)) %>%
+  arrange(desc(n))
+knitr::kable(nbhd, digits=2)
+```
+
+# Regression Models
+
+## Baseline Model
+
+```{r baseline}
+m3 <- lm(LogPrice ~ GrLivArea + OverallQual + HouseAge +
+           GarageCars + TotalBsmtSF + FullBath + LotArea +
+           factor(YrSold) + Neighborhood, data=reg_data)
+```
+
+## Living Area and Neighborhood
+
+```{r area-interaction}
+m_area <- update(m3, . ~ . + Neighborhood:GrLivArea)
+anova(m3, m_area)
+```
+
+## Overall Quality and Neighborhood
+
+```{r quality-interaction}
+m_qual <- update(m3, . ~ . + Neighborhood:OverallQual)
+anova(m3,m_qual)
+```
+
+## House Age and Neighborhood
+
+```{r age-interaction}
+m_age <- update(m3, . ~ . + Neighborhood:HouseAge)
+anova(m3, m_age)
+```
+
+# Model Comparison
+
+```{r model-comparison}
+models <- list(m3, m_area, m_qual, m_age)
+fit <- data.frame(
+  Model = c("Baseline", "Area interaction", "Quality interaction", "Age interaction"),
+  AdjR2 = sapply(models, function(m) summary(m)$adj.r.squared),
+  AIC = sapply(models,AIC),
+  ResidualSE = sapply(models, function(m) summary(m)$sigma)
+)
+knitr::kable(fit, digits=3)
+```
+
+```{r interaction-tests}
+#Adjust for the three interaction tests
+p <- c(anova(m3,m_area)$`Pr(>F)`[2],
+       anova(m3,m_qual)$`Pr(>F)`[2],
+       anova(m3,m_age)$`Pr(>F)`[2])
+tests <- data.frame(Interaction=c("Living area", "Quality", "Age"),
+                    P=p, AdjustedP=p.adjust(p, method="holm"))
+knitr::kable(tests, digits=4)
+```
+
+# Neighborhood-Specific Estimates
+
+```{r trends-function}
+#Convert slopes to percent differences with pointwise 95% intervals
+get_trends <- function(model, var, unit) {
+  tr <- as.data.frame(confint(emtrends(model, ~ Neighborhood, var=var),
+                              adjust="none"))
+  data.frame(Neighborhood=tr$Neighborhood,
+             Estimate=100*(exp(tr[[paste0(var,".trend")]]*unit)-1),
+             Lower=100*(exp(tr$lower.CL*unit)-1),
+             Upper=100*(exp(tr$upper.CL*unit)-1))
+}
+```
+
+## Living Area
+
+```{r area-estimates}
+area <- get_trends(m_area, "GrLivArea", 100)
+knitr::kable(area, digits=2)
+```
+
+```{r area-plot, fig.height=8}
+ggplot(area, aes(x=reorder(Neighborhood, Estimate), y=Estimate)) +
+  geom_point(color="steelblue") +
+  geom_errorbar(aes(ymin=Lower, ymax=Upper), width=.2) +
+  geom_hline(yintercept=0, linetype="dashed") + coord_flip() +
+  labs(title="Living Area Estimates by Neighborhood",
+       x="Neighborhood", y="Price difference per 100 sq ft (%)") + theme_minimal()
+```
+
+## Overall Quality
+
+```{r quality-estimates}
+qual <- get_trends(m_qual, "OverallQual", 1)
+knitr::kable(qual, digits=2)
+```
+
+```{r quality-plot, fig.height=8}
+ggplot(qual, aes(x=reorder(Neighborhood, Estimate), y=Estimate)) +
+  geom_point(color = "steelblue") +
+  geom_errorbar(aes(ymin=Lower,ymax=Upper), width=.2) +
+  geom_hline(yintercept=0, linetype="dashed") +
+  coord_flip() + labs(title="Quality Estimates by Neighborhood",
+                      x="Neighborhood", y="Price difference per quality point (%)") +
+  theme_minimal()
+```
+
+## House Age
+
+```{r age-estimates}
+age <- get_trends(m_age, "HouseAge", 10)
+knitr::kable(age, digits=2)
+```
+
+```{r age-plot, fig.height=8}
+ggplot(age, aes(x=reorder(Neighborhood, Estimate),y=Estimate)) +
+  geom_point(color="steelblue") +
+  geom_errorbar(aes(ymin=Lower, ymax=Upper), width=.2) +
+  geom_hline(yintercept=0, linetype="dashed") + coord_flip() +
+  labs(title="House Age Estimates by Neighborhood",
+       x="Neighborhood", y="Price difference per 10 years (%)") + theme_minimal()
+```
+
+# Sensitivity to Small Neighborhood Samples
+
+```{r larger-neighborhoods}
+#Repeat using neighborhoods with at least 20 sales
+keep <- nbhd$Neighborhood[nbhd$n >= 20]
+large <- reg_data %>% filter(Neighborhood %in% keep) %>% droplevels()
+base_large <- update(m3, data=large)
+area_large <- update(base_large, . ~ . + Neighborhood:GrLivArea)
+qual_large <- update(base_large, . ~ . + Neighborhood:OverallQual)
+age_large <- update(base_large, . ~ . + Neighborhood:HouseAge)
+
+nrow(large)
+anova(base_large,area_large)
+anova(base_large,qual_large)
+anova(base_large,age_large)
+```
+
+# Findings
+
+## Living Area
+
+## Overall Quality
+
+## House Age
+
+## Model Comparison
+
+## Limitations
+
+# Reproducibility
+
+```{r session-info}
+sessionInfo()
+```
