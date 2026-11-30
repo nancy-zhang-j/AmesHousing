@@ -1,0 +1,492 @@
+---
+title: 'Ames Housing: Exploratory Data Analysis'
+output: html_document
+date: "2026-11-29"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+```
+
+# Introduction to Project
+
+Our project will attempt to investigate the relationship between neighborhood and housing sale prices specifically in Ames, Iowa. Particularly, we want to examine whether differences in housing prices across various neighborhoods are significantly associated with differences in housing variables such as size, quality, and age. 
+
+This is an exploratory analysis, which aims to first understand the data before delving further. We try to identify patterns or other useful information for our later regression modeling. All data is observational, so any associations should not be interpreted as causal effects.
+
+# Import Data and Overview
+```{r importing}
+housing <- read_csv("data/train.csv", show_col_types = FALSE)
+
+head(housing)
+glimpse(housing)
+```
+
+# Data Inspection
+We do a brief inspection of the data quality, although we assume that competition data from Kaggle is already cleaned and well-organized.
+
+## Duplicates and N/A Response and Neighborhood Variables
+
+```{r inspection}
+#Check for duplicate identifiers and duplicate rows
+sum(duplicated(housing$Id))
+sum(duplicated(housing))
+
+#Inspecting the response and neighborhood variables
+sum(is.na(housing$SalePrice))
+sum(is.na(housing$Neighborhood))
+
+#Summary statistics
+summary(housing$SalePrice)
+```
+The data is identified to be recorded housing sales, rather than a random sample of all homes in Ames, Iowa. 
+
+## Missing Values
+```{r missing-values}
+missing <- data.frame(
+  Variable=names(housing),
+  Missing = colSums(is.na(housing)))
+
+missing <- missing %>%
+  filter(Missing > 0) %>%
+  mutate(Percent=round(Missing / nrow(housing)*100,2)) %>%
+  arrange(desc(Missing))
+knitr::kable(missing)
+```
+Some of the missing variables indicate the lack of a feature within a house, for example: no pool, alley, garage, fence, etc. Thus, we are choosing not to remove observations at this stage. We'll determine how to treat the missing values based on the variables we select for modeling as well as the direction of our work. 
+
+# Feature Preparation
+
+```{r features}
+#Age at the time of sale
+housing <- housing %>%
+  mutate(
+    Neighborhood=factor(Neighborhood),
+    HouseAge = YrSold - YearBuilt,
+    RemodelAge=YrSold - YearRemodAdd,
+    LogPrice = log(SalePrice),
+    PricePerSqFt = SalePrice / GrLivArea
+  )
+
+summary(housing$HouseAge)
+summary(housing$RemodelAge)
+```
+
+House age is measured at the time of sale. The price per square foot is calculated using the response variable, thus it is used only as a descriptive measure rather than a predictor of sale price. 
+
+# Distribution of Sale Prices
+
+## Summary Statistics
+
+```{r price-summary}
+summary(housing$SalePrice)
+sd(housing$SalePrice)
+IQR(housing$SalePrice)
+```
+
+## Original Distribution
+
+```{r price-dist}
+ggplot(housing, aes(x=SalePrice)) +
+  geom_histogram(bins = 35, fill = "steelblue", color = "white") +
+  labs(title = "Distribution of Sale Prices",
+       x="Sale Price ($)",y="Frequency") + theme_minimal()
+```
+
+## Log-Transformed Distribution
+
+```{r log-price-dist}
+ggplot(housing, aes(x = LogPrice)) +
+  geom_histogram(bins=35, fill = "steelblue", color="white") +
+  labs(title = "Distribution of Log Sale Prices",
+       x = "Log Sale Price", y = "Frequency") + theme_minimal()
+```
+
+The original sale price distribution is heavily right-skewed, and the log transformed distribution appears more symmetric and approximately normal. Most of the houses within the dataset are concentrated at lower to moderate prices, with a handful of more expensive houses creating a long right tail. The transformation may help compress these larger values and stabilize the variance. 
+
+```{r price-qq}
+#Compare both distributions side by side
+par(mfrow=c(1, 2))
+
+qqnorm(housing$SalePrice, main="Original Sale Price")
+qqline(housing$SalePrice, col = "red")
+
+qqnorm(housing$LogPrice,main="Log Sale Price")
+qqline(housing$LogPrice, col = "red")
+
+par(mfrow = c(1, 1))
+```
+
+# Neighborhood Analysis
+
+## Sample Sizes
+
+```{r neighborhood-counts}
+#Number of sales per neighborhood
+nbhd_count <- housing %>%
+  count(Neighborhood, sort=TRUE)
+knitr::kable(nbhd_count)
+
+ggplot(nbhd_count, aes(x = reorder(Neighborhood, n), y = n)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(title = "Number of Sales by Neighborhood",
+       x="Neighborhood", y="Number of Sales") + theme_minimal()
+```
+There is an uneven distribution of sales by neighborhood, which brings up the concern of unstable estimates from small neighborhood samples, especially neighborhoods with less than 10 samples. We will keep the smaller samples for now for exploratory analysis. 
+
+## Neighborhood Summary Statistics
+
+```{r neighborhood-summary}
+#Compare typical prices and house characteristics
+nbhd_summary <- housing %>%
+  group_by(Neighborhood) %>%
+  summarise(
+    n = n(),
+    MeanPrice=mean(SalePrice),
+    MedianPrice = median(SalePrice),
+    SDPrice = sd(SalePrice),
+    MeanArea=mean(GrLivArea),
+    MeanQuality = mean(OverallQual),
+    MeanAge=mean(HouseAge)
+  ) %>%
+  arrange(desc(MedianPrice))
+
+knitr::kable(nbhd_summary, digits = 2)
+```
+
+## Sale Price Distribution by Neighborhood
+
+```{r neighborhood-price, fig.height=8}
+#Order by median price
+ggplot(housing, aes(x=reorder(Neighborhood, SalePrice, median),
+                    y = SalePrice)) +
+  geom_boxplot(fill = "lightblue") +
+  coord_flip() +
+
+  labs(title="Sale Prices by Neighborhood",
+       x = "Neighborhood", y = "Sale Price ($)") + theme_minimal()
+```
+
+## Price per Square Foot by Neighborhood
+
+```{r neighborhood-price-area, fig.height=8}
+ggplot(housing, aes(x = reorder(Neighborhood, PricePerSqFt, median),
+                    y=PricePerSqFt)) +
+  geom_boxplot(fill = "lightblue") +
+  coord_flip() +
+  labs(title = "Price per Square Foot by Neighborhood",
+       x = "Neighborhood", y = "Price per Sq Ft ($)") + theme_minimal()
+```
+# Housing Characteristics Across Neighborhoods
+
+## Living Area
+
+```{r neighborhood-area, fig.height=8}
+ggplot(housing,aes(x=reorder(Neighborhood, GrLivArea, median),
+                    y = GrLivArea)) +
+  geom_boxplot(fill="lightblue") +
+  coord_flip() +
+  labs(title = "Living Area by Neighborhood",
+       x="Neighborhood", y="Living Area (Sq Ft)") +
+  theme_minimal()
+```
+## Overall Quality
+
+```{r neighborhood-quality, fig.height=8}
+ggplot(housing, aes(x=reorder(Neighborhood, OverallQual, median),
+                    y = OverallQual)) +
+  geom_boxplot(fill = "lightblue") +
+  coord_flip() +
+
+  labs(title="Housing Quality by Neighborhood",
+       x = "Neighborhood", y = "Overall Quality") +
+  theme_minimal()
+```
+
+## House Age
+
+```{r neighborhood-age, fig.height=8}
+ggplot(housing, aes(x=reorder(Neighborhood, HouseAge, median),
+                    y = HouseAge)) +
+  geom_boxplot(fill="lightblue") +
+  coord_flip() +
+  labs(title = "House Age by Neighborhood",
+       x="Neighborhood",y="House Age (Years)") +
+  theme_minimal()
+```
+
+## Housing Quality Composition
+
+```{r quality-composition, fig.height=8}
+#Proportions rather than counts
+ggplot(housing, aes(x=Neighborhood,
+                    fill = factor(OverallQual))) +
+  geom_bar(position = "fill") +
+  coord_flip() +
+  labs(title = "Housing Quality Composition by Neighborhood",
+       x="Neighborhood", y="Proportion",
+       fill = "Quality") +
+  theme_minimal()
+```
+
+# Relationships Between Housing Characteristics and Sale Price
+
+## Living Area and Sale Price
+
+```{r area-price}
+#Check the shape of the relationship
+ggplot(housing,aes(x=GrLivArea, y = SalePrice)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(method="loess", formula=y ~ x, se = FALSE) +
+
+  labs(title = "Living Area vs. Sale Price",
+       x="Living Area (Sq Ft)", y="Sale Price ($)") +
+  theme_minimal()
+```
+
+## Overall Quality and Sale Price
+
+```{r quality-price}
+ggplot(housing, aes(x=factor(OverallQual), y = SalePrice)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "Overall Quality vs. Sale Price",
+       x="Overall Quality",y="Sale Price ($)") +
+  theme_minimal()
+```
+
+## House Age and Sale Price
+
+```{r age-price}
+ggplot(housing, aes(x=HouseAge, y = SalePrice)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(method = "loess", formula = y ~ x, se = FALSE) +
+  labs(title="House Age vs. Sale Price",
+       x = "House Age (Years)", y = "Sale Price ($)") +
+  theme_minimal()
+```
+
+# Relationships Within Neighborhoods
+
+```{r top-neighborhoods}
+#Six largest neighborhoods by sample size
+top_nbhd <- head(nbhd_count$Neighborhood, 6)
+
+top_housing <- filter(housing,Neighborhood %in% top_nbhd)
+
+top_nbhd
+```
+
+## Living Area
+
+```{r within-area, fig.height=7}
+ggplot(top_housing, aes(x = GrLivArea, y = LogPrice)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method="lm", formula=y ~ x) +
+  facet_wrap(~ Neighborhood, ncol = 3) +
+  labs(title="Living Area and Log Price Within Neighborhoods",
+       x = "Living Area (Sq Ft)", y = "Log Sale Price") +
+  theme_minimal()
+```
+
+## Overall Quality
+
+```{r within-quality, fig.height=7}
+ggplot(top_housing,aes(x=factor(OverallQual), y = LogPrice)) +
+  geom_boxplot(fill = "lightblue") +
+  facet_wrap(~ Neighborhood, ncol=3) +
+  labs(title = "Quality and Log Price Within Neighborhoods",
+       x = "Overall Quality", y = "Log Sale Price") +
+  theme_minimal()
+```
+
+## House Age
+
+```{r within-age, fig.height=7}
+ggplot(top_housing, aes(x = HouseAge, y = LogPrice)) +
+  geom_point(alpha=0.5) +
+  geom_smooth(method = "lm", formula = y ~ x) +
+  facet_wrap(~ Neighborhood, ncol = 3) +
+
+  labs(title = "House Age and Log Price Within Neighborhoods",
+       x="House Age (Years)", y="Log Sale Price") +
+  theme_minimal()
+```
+
+# Correlation Analysis
+
+```{r correlation}
+#Numeric variables of interest
+num_vars <- select(housing, LogPrice, GrLivArea, LotArea, TotalBsmtSF,
+                   OverallQual, OverallCond, HouseAge, GarageCars,
+                   FullBath, Fireplaces)
+
+cor_mat <- cor(num_vars, use = "pairwise.complete.obs")
+knitr::kable(cor_mat, digits = 2)
+```
+
+## Correlation Heatmap
+
+```{r correlation-plot, fig.width=9, fig.height=8}
+#Convert matrix to plotting format
+cor_df <- as.data.frame(as.table(cor_mat))
+
+ggplot(cor_df, aes(x=Var1, y = Var2, fill = Freq)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = round(Freq, 2)), size = 3) +
+  scale_fill_gradient2(low="red", mid="white",
+                       high = "steelblue", limits = c(-1, 1)) +
+  labs(title="Correlation Matrix",
+       x = NULL, y = NULL, fill = "Correlation") +
+  theme_minimal() +
+  theme(axis.text.x=element_text(angle = 45,hjust = 1))
+```
+
+# Sale Year and Transaction Conditions
+
+## Sale Year
+
+```{r sale-year}
+year_summary <- housing %>%
+  group_by(YrSold) %>%
+  summarise(
+    n = n(),
+    MeanPrice=mean(SalePrice),
+    MedianPrice = median(SalePrice)
+  )
+
+knitr::kable(year_summary, digits = 2)
+```
+
+```{r sale-year-plot}
+ggplot(housing,aes(x=factor(YrSold), y = SalePrice)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title="Sale Prices by Year",
+       x = "Year Sold", y = "Sale Price ($)") +
+  theme_minimal()
+```
+
+## Neighborhood Sales by Year
+
+```{r neighborhood-year, fig.height=8}
+#Include years with zero sales
+housing %>%
+  count(Neighborhood, YrSold) %>%
+  complete(Neighborhood, YrSold, fill=list(n = 0)) %>%
+  ggplot(aes(x = factor(YrSold), y = Neighborhood, fill = n)) +
+  geom_tile(color = "white") +
+  scale_fill_gradient(low="white",high="steelblue") +
+  labs(title = "Neighborhood Sales by Year",
+       x="Year Sold", y="Neighborhood", fill="Sales") +
+  theme_minimal()
+```
+
+## Sale Conditions
+
+```{r sale-condition}
+housing %>%
+  group_by(SaleCondition) %>%
+  summarise(
+    n=n(),
+    MeanPrice = mean(SalePrice),
+    MedianPrice = median(SalePrice)
+  ) %>%
+  knitr::kable(digits = 2)
+```
+
+```{r sale-condition-plot}
+ggplot(housing, aes(x=SaleCondition, y = SalePrice)) +
+  geom_boxplot(fill = "lightblue") +
+  coord_flip() +
+  labs(title="Sale Prices by Transaction Condition",
+       x = "Sale Condition", y = "Sale Price ($)") +
+  theme_minimal()
+```
+
+# Outlier Inspection
+
+## Sale Price Outliers
+
+```{r price-outliers}
+#1.5 IQR rule
+q1 <- quantile(housing$SalePrice, 0.25)
+q3 <- quantile(housing$SalePrice, 0.75)
+spread <- IQR(housing$SalePrice)
+
+lower <- q1 - 1.5*spread
+upper <- q3 + 1.5*spread
+
+price_outliers <- housing %>%
+  filter(SalePrice < lower | SalePrice > upper)
+
+nrow(price_outliers)
+```
+
+```{r price-outliers-table}
+price_outliers %>%
+  select(Id,Neighborhood, SalePrice, GrLivArea, OverallQual) %>%
+  arrange(desc(SalePrice)) %>%
+  head(10) %>%
+  knitr::kable()
+```
+
+## Living Area Outliers
+
+```{r area-outliers}
+#Same rule for living area
+q1 <- quantile(housing$GrLivArea, 0.25)
+q3 <- quantile(housing$GrLivArea, 0.75)
+spread <- IQR(housing$GrLivArea)
+
+lower <- q1 - 1.5*spread
+upper <- q3 + 1.5*spread
+
+area_outliers <- housing %>%
+  filter(GrLivArea < lower | GrLivArea > upper)
+
+nrow(area_outliers)
+```
+
+```{r area-outliers-table}
+area_outliers %>%
+  select(Id, Neighborhood, GrLivArea, SalePrice,
+         OverallQual, SaleCondition) %>%
+  arrange(desc(GrLivArea)) %>%
+  head(10) %>%
+  knitr::kable()
+```
+
+## Unusual Price and Living Area Combinations
+
+```{r unusual-houses}
+#Highlight unusual living areas
+ggplot(housing, aes(x = GrLivArea, y = SalePrice)) +
+  geom_point(alpha=0.4) +
+  geom_point(data = area_outliers, color = "red") +
+
+  labs(title="Sale Price and Living Area Outliers",
+       x = "Living Area (Sq Ft)", y = "Sale Price ($)") +
+  theme_minimal()
+```
+
+# Preliminary Findings
+
+## Neighborhood and Sale Price
+
+## Housing Characteristics Across Neighborhoods
+
+## Relationships Within Neighborhoods
+
+## Data Limitations
+
+# Implications for Regression Modeling
+
+# Conclusion
+
+# Reproducibility
+
+```{r session-info}
+sessionInfo()
+```
+
