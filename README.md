@@ -1,4 +1,4 @@
-# Beyond Square Footage — project website
+# Beyond Square Footage 
 
 This folder contains a ready-to-publish static research article, authored for Team IA (Kelian Nembo, Fatou Diaw, Nancy Zhang), Rutgers Graduate Regression Analysis, Fall 2026.
 
