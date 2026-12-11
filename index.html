@@ -1,0 +1,311 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="A technical research article on housing prices, regression inference, and prediction in Ames, Iowa."><title>Beyond Square Footage | Ames Housing</title><link rel="stylesheet" href="style.css"><script>window.MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]},options:{skipHtmlTags:['script','noscript','style','textarea','pre','code']}};</script><script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script></head><body><header><a href="./">AMES HOUSING / RESEARCH ARTICLE</a><span>Graduate Regression Analysis · Fall 2026</span></header><div class="layout"><aside><details open><summary>Contents</summary><nav aria-label="Table of contents"><strong>Contents</strong><a class="section" href="#1-problem-and-motivation">1. Problem and motivation</a><a class="section" href="#2-data-and-methodology">2. Data and methodology</a><a class="sub" href="#2-1-data-and-experimental-design">2.1 Data and experimental design</a><a class="sub" href="#2-2-regression-as-an-optimization-problem">2.2 Regression as an optimization problem</a><a class="sub" href="#2-3-inference-model-fit-and-prediction">2.3 Inference, model fit and prediction</a><a class="section" href="#3-results-and-findings">3. Results and findings</a><a class="sub" href="#3-1-exploratory-analysis-and-predictor-selection">3.1 Exploratory analysis and predictor selection</a><a class="sub" href="#3-2-adjustment-changes-the-interpretation">3.2 Adjustment changes the interpretation</a><a class="sub" href="#3-3-does-the-improvement-generalize">3.3 Does the improvement generalize?</a><a class="sub" href="#3-4-does-the-area-slope-vary-by-quality">3.4 Does the area slope vary by quality?</a><a class="section" href="#4-reliability-and-reproducibility">4. Reliability and reproducibility</a><a class="sub" href="#4-1-diagnostics-and-sensitivity">4.1 Diagnostics and sensitivity</a><a class="sub" href="#4-2-computational-checks-and-ai-integration">4.2 Computational checks and AI integration</a><a class="section" href="#5-discussion-and-future-work">5. Discussion and future work</a><a class="sub" href="#5-1-phase-ii-from-housing-characteristics-to-neighborhood">5.1 Phase II: From housing characteristics to neighborhood</a><a class="sub" href="#5-2-regularization-and-further-validation">5.2 Regularization and further validation</a><a class="section" href="#6-conclusion">6. Conclusion</a><a class="section" href="#references">References</a></nav></details></aside><main><div class="eyebrow">Statistical learning · Applied regression</div><h1 class="hero">Beyond Square Footage: Understanding Residential Housing Prices Through Regression Analysis</h1><div class="authors">Kelian Nembo · Fatou Diaw · Nancy Zhang</div><div class="affiliation">Rutgers University — Graduate Regression Analysis, Fall 2026</div><div class="hero-links"><a href="code/phase1.ipynb">Python notebook ↓</a><a href="#5-1-phase-ii-from-housing-characteristics-to-neighborhood">Phase II research ↓</a><a href="#references">References ↓</a></div><section class="abstract"><div class="eyebrow">Abstract</div><p>Living area is strongly associated with housing prices, but the estimated relationship changes substantially after adjustment. Using 1,460 recorded sales in Ames, Iowa, we compare simple and multiple least squares regression, evaluate held-out predictions, test quality-group interactions and examine sensitivity to influential observations. Controlling for quality, age and garage capacity reduces the estimated area coefficient by 47.6% and held-out mean absolute error by 27.6%. The evidence for different area slopes across quality groups remains inconclusive. We conclude with a preliminary neighborhood extension and directions for regularization and further validation.</p></section><article><h1 id="1-problem-and-motivation">1. Problem and motivation</h1>
+<p>Square footage is a natural starting point for estimating the value of a house. Yet larger homes often differ systematically from smaller ones in construction quality, age and amenities. A regression of price on size alone can therefore describe a strong relationship without isolating the association with size conditional on these other characteristics. This distinction matters both for interpretation and for prediction.</p>
+<p>We use the Ames Housing dataset [1, 2] to investigate a question familiar to regression analysis: <strong>how does the relationship between above-ground living area and sale price change after adjustment for other housing characteristics, and does it differ across levels of housing quality?</strong> We also ask whether a more informative model generalizes to held-out sales, and whether our conclusions are sensitive to regression assumption violations or influential observations.</p>
+<p>The first phase of our project uses a Python notebook to establish a self-contained regression analysis. A second, preliminary investigation in R examines neighborhood differences and will be integrated later. These two phases have different response scales and validation designs; their model-fit statistics are not directly comparable.</p>
+<h1 id="2-data-and-methodology">2. Data and methodology</h1>
+<h2 id="2-1-data-and-experimental-design">2.1 Data and experimental design</h2>
+<p>The labeled Kaggle training file contains 1,460 recorded sales in Ames, Iowa, from 2006 to 2010, with 79 explanatory attributes, an identifier and sale price. We retain four interpretable predictors for the main multiple regression. The selected fields have no missing values in this dataset. We construct age at sale rather than using construction year directly.</p>
+<table>
+<thead>
+<tr>
+<th>Symbol</th>
+<th>Variable</th>
+<th>Interpretation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="math-inline">\(Y\)</span></td>
+<td><code>SalePrice</code></td>
+<td>Observed sale price in US dollars</td>
+</tr>
+<tr>
+<td><span class="math-inline">\(A\)</span></td>
+<td><code>GrLivArea / 100</code></td>
+<td>Above-ground living area, in 100 sq ft units</td>
+</tr>
+<tr>
+<td><span class="math-inline">\(Q\)</span></td>
+<td><code>OverallQual</code></td>
+<td>Overall material and finish quality, 1–10</td>
+</tr>
+<tr>
+<td><span class="math-inline">\(T\)</span></td>
+<td><code>YrSold - YearBuilt</code></td>
+<td>Age of the house at sale, in years</td>
+</tr>
+<tr>
+<td><span class="math-inline">\(G\)</span></td>
+<td><code>GarageCars</code></td>
+<td>Garage capacity, in cars</td>
+</tr>
+</tbody>
+</table>
+<p>We randomly split the labeled observations into 1,168 training and 292 test records (seed 42). Exploratory analysis, candidate screening, coefficient estimation and sensitivity analysis use the training data. The test set evaluates the principal models. Kaggle's separate competition test file has no observed response and is not used for this evaluation.</p>
+<pre><code class="language-python">from sklearn.model_selection import train_test_split
+
+data = raw[['Id', 'SalePrice', 'GrLivArea', 'OverallQual',
+            'YearBuilt', 'YrSold', 'GarageCars']].copy()
+data['Area100'] = data.GrLivArea / 100
+data['Age'] = data.YrSold - data.YearBuilt
+train, test = train_test_split(data, test_size=.2, random_state=42)
+</code></pre>
+<h2 id="2-2-regression-as-an-optimization-problem">2.2 Regression as an optimization problem</h2>
+<p>Our baseline model is simple linear regression:</p>
+<div class="math-block">\[Y_i=\beta_0+\beta_1 A_i+\varepsilon_i.\]</div>
+<p>The multiple model adds quality, age and garage capacity:</p>
+<div class="math-block">\[Y_i=\beta_0+\beta_1 A_i+\beta_2 Q_i+\beta_3 T_i+\beta_4 G_i+\varepsilon_i.\]</div>
+<p>The area slope describes the fitted dollar difference per additional 100 square feet. In the multiple model, this comparison holds the other included predictors fixed. Neither model estimates a causal effect without stronger identifying assumptions.</p>
+<p>Let <span class="math-inline">\(X\)</span> be the design matrix (including an intercept). Ordinary least squares minimizes the convex quadratic objective</p>
+<div class="math-block">\[f(\beta)=\|Y-X\beta\|_2^2,\qquad \nabla f(\beta)=2X^T(X\beta-Y).\]</div>
+<p>At a minimizer, <span class="math-inline">\(X^TX\hat\beta=X^TY\)</span>. When <span class="math-inline">\(X\)</span> has full column rank, the unique solution is</p>
+<div class="math-block">\[\hat\beta=(X^TX)^{-1}X^TY.\]</div>
+<p>In practice, solving a least-squares system is preferable to explicitly inverting the matrix. This connects to Bonus Homework 2 on convex optimization: OLS is a differentiable convex problem, with Hessian <span class="math-inline">\(2X^TX\)</span> positive semidefinite (positive definite under full column rank).</p>
+<p>For simple regression with an intercept, we also verify the identities <span class="math-inline">\(\hat\beta_1=r_{AY}s_Y/s_A\)</span> and <span class="math-inline">\(R^2=r_{AY}^2\)</span>. The notebook reports the same slope, 10,248.8959, and training <span class="math-inline">\(R^2=0.4839\)</span> from the manual identities and the OLS fit.</p>
+<h2 id="2-3-inference-model-fit-and-prediction">2.3 Inference, model fit and prediction</h2>
+<p>To account for nonconstant conditional error variance, we use HC3 robust covariance estimates [3]. Writing <span class="math-inline">\(e_i\)</span> for residuals and <span class="math-inline">\(h_{ii}\)</span> for diagonal elements of the hat matrix, the HC3 covariance estimator is</p>
+<div class="math-block">\[\widehat{\operatorname{Var}}_{HC3}(\hat\beta)=(X^TX)^{-1}X^T\operatorname{diag}\left(\frac{e_i^2}{(1-h_{ii})^2}\right)X(X^TX)^{-1}.\]</div>
+<p>This adjusts uncertainty estimates, not the fitted coefficients or functional form. We assess in-sample fit using adjusted <span class="math-inline">\(R^2\)</span> and partial <span class="math-inline">\(R^2\)</span>, and out-of-sample performance using test <span class="math-inline">\(R^2\)</span>, mean absolute error and root mean squared error:</p>
+<div class="math-block">\[\mathrm{MAE}=\frac{1}{m}\sum_{i=1}^{m}|y_i-\hat y_i|,\qquad \mathrm{RMSE}=\sqrt{\frac{1}{m}\sum_{i=1}^{m}(y_i-\hat y_i)^2}.\]</div>
+<p>These metrics answer different questions. RMSE penalizes large errors more strongly than MAE, while test <span class="math-inline">\(R^2\)</span> compares squared prediction error to variation around the test-set mean. This is an application of Bonus Homework 3: minimizing empirical training risk does not guarantee a low expected prediction risk on new data.</p>
+<h1 id="3-results-and-findings">3. Results and findings</h1>
+<h2 id="3-1-exploratory-analysis-and-predictor-selection">3.1 Exploratory analysis and predictor selection</h2>
+<p>The training sample has a mean sale price of approximately $181,442 and median of $165,000. The distribution is right-skewed. The scatterplot shows a positive area-price association, but also increasing spread and several unusual large houses. A skewed response does not itself violate regression assumptions; the conditional errors require separate examination.</p>
+<figure><img alt="Histogram of training sale prices" src="figures/price-distribution.png"/><figcaption>Figure 1. Training sale prices. Original notebook output.</figcaption></figure>
+<figure><img alt="Scatterplot of living area and sale price in training data" src="figures/area-price.png"/><figcaption>Figure 2. Larger homes generally sell for more, with considerable variation.</figcaption></figure>
+<p>Overall quality has the strongest marginal correlation among our four selected predictors (<span class="math-inline">\(r=0.786\)</span>), followed by living area (<span class="math-inline">\(0.696\)</span>) and garage capacity (<span class="math-inline">\(0.641\)</span>); age has a negative correlation (<span class="math-inline">\(-0.516\)</span>). Area and quality are also correlated (<span class="math-inline">\(0.582\)</span>). This motivates adjustment: the size-only slope can capture associations with characteristics that tend to accompany larger homes.</p>
+<figure><img alt="Correlation heatmap for candidate housing predictors" src="figures/correlation.png"/><figcaption>Figure 3. Training correlations guide, but do not determine, model specification.</figcaption></figure>
+<p>We retain interpretable predictors rather than simply choosing those with the largest correlations. Garage area and garage capacity are strongly correlated, so we choose capacity. We also examine whether adding basement area or full-bath count improves five-fold training cross-validation.</p>
+<table>
+<thead>
+<tr>
+<th>Candidate specification</th>
+<th style="text-align:right">Mean CV RMSE</th>
+<th style="text-align:right">Reduction vs. four predictors</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Four predictors</td>
+<td style="text-align:right">$39,168</td>
+<td style="text-align:right">—</td>
+</tr>
+<tr>
+<td>+ Basement area</td>
+<td style="text-align:right">$38,686</td>
+<td style="text-align:right">1.23%</td>
+</tr>
+<tr>
+<td>+ Full baths</td>
+<td style="text-align:right">$39,121</td>
+<td style="text-align:right">0.12%</td>
+</tr>
+<tr>
+<td>+ Both</td>
+<td style="text-align:right">$38,763</td>
+<td style="text-align:right">1.03%</td>
+</tr>
+</tbody>
+</table>
+<p>These modest gains are small compared with fold-to-fold variability; this is not a formal significance test. We retain the four-predictor model for interpretability, not because omitted variables are unimportant. Screening and cross-validation share the training sample, so these comparisons are exploratory.</p>
+<h2 id="3-2-adjustment-changes-the-interpretation">3.2 Adjustment changes the interpretation</h2>
+<figure><img alt="Simple OLS fitted line on training data" src="figures/fitted-line.png"/><figcaption>Figure 4. Simple linear regression is our reference model.</figcaption></figure>
+<p>The area-only slope is $10,249 per 100 square feet (HC3 95% CI: $8,624–$11,874). After adjustment, the area slope decreases to $5,372 (95% CI: $3,624–$7,119).</p>
+<div class="key-result"><span class="eyebrow">Central finding</span><strong>47.6% lower</strong><p>The estimated area coefficient falls from $10,249 to $5,372 after adjustment for quality, age and garage capacity.</p></div>
+<figure><img alt="Confidence intervals for simple and adjusted area coefficients" src="figures/area-coefficients.png"/><figcaption>Figure 5. The marginal and conditional slopes answer different questions. These intervals describe individual coefficients, not a formal interval for their difference.</figcaption></figure>
+<table>
+<thead>
+<tr>
+<th>Multiple-model predictor</th>
+<th style="text-align:right">Estimate</th>
+<th style="text-align:right">HC3 95% confidence interval</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Living area (100 sq ft)</td>
+<td style="text-align:right">$5,372</td>
+<td style="text-align:right">[$3,624, $7,119]</td>
+</tr>
+<tr>
+<td>Overall quality (1 point)</td>
+<td style="text-align:right">$22,428</td>
+<td style="text-align:right">[$19,428, $25,429]</td>
+</tr>
+<tr>
+<td>Age (1 year)</td>
+<td style="text-align:right">−$372</td>
+<td style="text-align:right">[−$490, −$254]</td>
+</tr>
+<tr>
+<td>Garage capacity (1 car)</td>
+<td style="text-align:right">$16,697</td>
+<td style="text-align:right">[$10,839, $22,555]</td>
+</tr>
+</tbody>
+</table>
+<p>Each coefficient is interpreted conditional on the others. The magnitude of coefficients cannot be directly ranked as feature importance because their units differ. The large change in the area coefficient is consistent with omitted-variable associations, not proof of a particular causal mechanism.</p>
+<p>Training adjusted <span class="math-inline">\(R^2\)</span> increases from 0.4835 to 0.7434. With <span class="math-inline">\(SSE_R\)</span> and <span class="math-inline">\(SSE_F\)</span> the reduced and full model residual sums of squares, respectively, partial <span class="math-inline">\(R^2\)</span> is</p>
+<div class="math-block">\[R^2_{\text{partial}}=\frac{SSE_R-SSE_F}{SSE_R}=0.5045.\]</div>
+<p>Thus the added predictors account for about 50.5% of the training variation left unexplained by area alone. This is a descriptive measure of incremental fit, not a causal attribution.</p>
+<h2 id="3-3-does-the-improvement-generalize">3.3 Does the improvement generalize?</h2>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th style="text-align:right">Test <span class="math-inline">\(R^2\)</span></th>
+<th style="text-align:right">Test MAE</th>
+<th style="text-align:right">Test RMSE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Training-mean baseline</td>
+<td style="text-align:right">−0.001</td>
+<td style="text-align:right">$62,576</td>
+<td style="text-align:right">$87,619</td>
+</tr>
+<tr>
+<td>Area only</td>
+<td style="text-align:right">0.554</td>
+<td style="text-align:right">$38,341</td>
+<td style="text-align:right">$58,472</td>
+</tr>
+<tr>
+<td>Four predictors</td>
+<td style="text-align:right">0.765</td>
+<td style="text-align:right">$27,749</td>
+<td style="text-align:right">$42,478</td>
+</tr>
+</tbody>
+</table>
+<figure><img alt="Held-out MAE for baseline, area-only and adjusted models" src="figures/prediction-error.png"/><figcaption>Figure 6. Adding physical characteristics reduces held-out MAE by 27.6%.</figcaption></figure>
+<p>The additional predictors improve both interpretation and prediction on the held-out historical sample. The mean absolute error decreases by $10,592. We do not infer from this random split that the same accuracy would hold in a different city or a later housing market.</p>
+<h2 id="3-4-does-the-area-slope-vary-by-quality">3.4 Does the area slope vary by quality?</h2>
+<p>We divide the training observations into standard/lower quality (scores 1–6) and higher quality (7–10). This threshold is a modeling choice. Separate regressions retain numerical quality within each group as well as age and garage capacity.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th style="text-align:right">Training <span class="math-inline">\(n\)</span></th>
+<th style="text-align:right">Area slope</th>
+<th style="text-align:right">HC3 95% CI</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standard/lower</td>
+<td style="text-align:right">726</td>
+<td style="text-align:right">$4,571</td>
+<td style="text-align:right">[$4,012, $5,130]</td>
+</tr>
+<tr>
+<td>Higher</td>
+<td style="text-align:right">442</td>
+<td style="text-align:right">$5,488</td>
+<td style="text-align:right">[$1,172, $9,804]</td>
+</tr>
+</tbody>
+</table>
+<figure><img alt="Adjusted area slope confidence intervals by quality group" src="figures/quality-slopes.png"/><figcaption>Figure 7. The higher-quality group has a much less precise area estimate.</figcaption></figure>
+<p>Comparing two point estimates or checking whether their confidence intervals overlap is not a formal test of slope equality. Let <span class="math-inline">\(H_i=1\)</span> for higher quality and 0 otherwise, and <span class="math-inline">\(x_i=(1,A_i,Q_i,T_i,G_i)^T\)</span>. Fit the pooled model</p>
+<div class="math-block">\[Y_i=x_i^T\beta+H_i x_i^T\gamma+\varepsilon_i.\]</div>
+<p>This fully interacted specification reproduces the separate OLS fits. We test <span class="math-inline">\(H_0:\gamma_A=0\)</span> against <span class="math-inline">\(H_1:\gamma_A\ne 0\)</span> using robust inference.</p>
+<pre><code class="language-python">interaction = smf.ols(
+    'SalePrice ~ (Area100 + OverallQual + Age + GarageCars)*HighQuality',
+    data=train
+).fit(cov_type='HC3')
+term = 'Area100:HighQuality'
+</code></pre>
+<p>The estimated difference is $917 per 100 sq ft (95% CI: −$3,435 to $5,269; two-sided <span class="math-inline">\(p=0.680\)</span>). We fail to reject equal slopes at the 5% level. This does not establish equality: meaningful differences remain compatible with the data. The group analysis is exploratory. Bonus Homework 1 on spurious findings provides motivation to distinguish apparent numerical patterns from statistical evidence, especially when testing many candidate relationships.</p>
+<h1 id="4-reliability-and-reproducibility">4. Reliability and reproducibility</h1>
+<h2 id="4-1-diagnostics-and-sensitivity">4.1 Diagnostics and sensitivity</h2>
+<figure><img alt="Residuals versus fitted prices for the multiple regression" src="figures/residuals.png"/><figcaption>Figure 8. Residual spread increases with fitted price.</figcaption></figure>
+<figure><img alt="Normal Q-Q plot of multiple regression residuals" src="figures/qq.png"/><figcaption>Figure 9. Tail deviations motivate caution about classical normal-error inference.</figcaption></figure>
+<p>The Breusch–Pagan LM statistic is 235.31 (<span class="math-inline">\(p=9.49\times10^{-50}\)</span>), providing evidence against constant variance under the test assumptions. We therefore use HC3 inference. Variance inflation factors range from 1.72 to 2.35 for the four predictors; this does not suggest severe collinearity in this specification, but does not establish causal identification.</p>
+<p>Cook's distance combines leverage and residual magnitude to identify observations with substantial influence on the fitted model. The two most influential training observations have IDs 1299 and 524: both are unusually large homes with comparatively low recorded prices.</p>
+<figure><img alt="Cook's distance plot with two influential observations" src="figures/influence.png"/><figcaption>Figure 10. Influential observations motivate a sensitivity analysis, not automatic deletion.</figcaption></figure>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th style="text-align:right">All training rows</th>
+<th style="text-align:right">Excluding two influential rows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Simple area slope</td>
+<td style="text-align:right">$10,249</td>
+<td style="text-align:right">$11,213</td>
+</tr>
+<tr>
+<td>Adjusted area slope</td>
+<td style="text-align:right">$5,372</td>
+<td style="text-align:right">$6,461</td>
+</tr>
+</tbody>
+</table>
+<p>The positive relationship and attenuation after adjustment persist, but the magnitude is sensitive to these observations. Our primary analysis retains every record.</p>
+<h2 id="4-2-computational-checks-and-ai-integration">4.2 Computational checks and AI integration</h2>
+<p>The notebook records ChatGPT assistance with variable selection, coding, execution and draft explanations. The analysis includes explicit checks rather than treating generated output as sufficient evidence: correlation-based OLS identities, matrix OLS, manually calculated example predictions and evaluation metrics, and comparison between Statsmodels [4] and scikit-learn [5]. Both cross-library checks report agreement. These checks address implementation errors; they cannot validate causal assumptions, independence or model specification. The authors should review the results and AI-use disclosure against their actual contributions before submission.</p>
+<pre><code class="language-python">from sklearn.linear_model import LinearRegression
+cols = ['Area100', 'OverallQual', 'Age', 'GarageCars']
+other = LinearRegression().fit(train[cols], train.SalePrice)
+np.testing.assert_allclose(other.coef_, model2.params[cols],
+                           rtol=1e-8, atol=1e-6)
+np.testing.assert_allclose(other.predict(test[cols]),
+                           model2.predict(test), rtol=1e-8)
+</code></pre>
+<p><strong>Reproduce Phase I:</strong> download the <a href="code/phase1.ipynb">Python notebook</a> and obtain <code>train.csv</code> from the Kaggle competition [1]. Place it beside the notebook, install the packages listed in <a href="code/requirements.txt">requirements.txt</a>, and run the cells in order. The notebook includes saved outputs. Raw competition data are not redistributed on this site.</p>
+<h1 id="5-discussion-and-future-work">5. Discussion and future work</h1>
+<p>The central result is not simply that a larger model has a higher <span class="math-inline">\(R^2\)</span>. Accounting for additional characteristics reduces the estimated area association by nearly half, while also improving held-out prediction. This is a concrete example of how model specification can change substantive interpretation. The quality-group comparison also demonstrates why larger point estimates are insufficient evidence of heterogeneity.</p>
+<p>Several limitations remain. The data are observational and geographically and temporally restricted. The models omit neighborhood, remodeling, transaction characteristics and other potentially important variables. A numeric quality score assumes a linear effect across ordered categories. Heteroskedasticity, tail deviations, possible spatial dependence and influential observations warrant caution. A random split does not establish temporal or geographic transportability.</p>
+<h2 id="5-1-phase-ii-from-housing-characteristics-to-neighborhood">5.1 Phase II: From housing characteristics to neighborhood</h2>
+<p>A preliminary extension in R is already developed, but is not integrated into the main Python analysis. The next research question is whether neighborhood explains additional price variation beyond physical housing characteristics, and whether the associations with area, quality or age vary by location. We use a broader covariate set and investigate log sale price to address right skew and multiplicative price differences.</p>
+<table>
+<thead>
+<tr>
+<th>Research component</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="code/01_EDA.Rmd">01_EDA.Rmd</a></td>
+<td>Neighborhood sample sizes, price distributions and housing composition</td>
+</tr>
+<tr>
+<td><a href="code/02_Regression.Rmd">02_Regression.Rmd</a></td>
+<td>Neighborhood-only, housing-only and combined log-price models</td>
+</tr>
+<tr>
+<td><a href="code/03_Interactions.Rmd">03_Interactions.Rmd</a></td>
+<td>Neighborhood-specific slopes and Holm-adjusted interaction tests</td>
+</tr>
+<tr>
+<td><a href="code/04_Validation.Rmd">04_Validation.Rmd</a></td>
+<td>Robust inference, influence, sensitivity and cross-validation</td>
+</tr>
+</tbody>
+</table>
+<p>For example, our proposed extended specification is</p>
+<div class="math-block">\[\log(Y_i)=\alpha+z_i^T\beta+\sum_{j=1}^{J-1}\delta_j\mathbf 1\{N_i=j\}+\varepsilon_i,\]</div>
+<p>where <span class="math-inline">\(z_i\)</span> includes physical covariates and sale-year indicators. A coefficient <span class="math-inline">\(\delta_j\)</span> corresponds to a conditional geometric-price difference of <span class="math-inline">\(100(e^{\delta_j}-1)\%\)</span> relative to the reference neighborhood, under this additive log specification. These are not causal effects. Interactions may allow slopes to vary, but sparse neighborhoods can produce unstable estimates.</p>
+<p><strong>Preliminary milestone:</strong> the R workflow is prepared and a separate exploratory Python translation of its specifications was previously computed. That calculation found adjusted log-scale <span class="math-inline">\(R^2\)</span> of 0.817 for housing characteristics alone and 0.845 after adding neighborhood; these are full-sample fits, not test results and not comparable to Phase I's dollar-scale <span class="math-inline">\(R^2\)</span>. Northridge's unadjusted geometric-price difference relative to North Ames was approximately +124% and the adjusted difference was +12%. These numerical checks are provisional pending reproduction in R and a harmonized validation design. The article does not claim that the R notebook has been independently rerun.</p>
+<h2 id="5-2-regularization-and-further-validation">5.2 Regularization and further validation</h2>
+<p>Bonus Homework 3 suggests a natural next experiment: compare OLS, Ridge and Lasso with the same feature specifications and validation splits [6]. For centered responses and standardized penalized features, the objectives are</p>
+<div class="math-block">\[\min_w\;\frac{1}{2n}\|Xw-y\|_2^2+\frac{\lambda}{2}\|w\|_2^2,\qquad \min_w\;\frac{1}{2n}\|Xw-y\|_2^2+\lambda\|w\|_1.\]</div>
+<p>An intercept, if included, is not penalized. Ridge may stabilize estimates with many correlated interaction predictors, while Lasso can set coefficients to zero. Penalties should be chosen inside training validation, with preprocessing fitted within each fold and final evaluation on untouched data. These models are proposed, not fitted in Phase I. Other potential extensions include categorical quality effects, chronological validation, spatial dependence checks and nonlinear feature maps (Bonus Homework 5).</p>
+<h1 id="6-conclusion">6. Conclusion</h1>
+<p>Beyond square footage, quality, age and garage capacity materially change the estimated area-price relationship and improve held-out predictions. The evidence for a difference between quality-group slopes is inconclusive, and diagnostic checks show why robust uncertainty estimates and sensitivity analyses are needed. The preliminary neighborhood extension builds on this foundation rather than replacing it. Our broader goal is an interpretable regression analysis that balances substantive explanation, statistical uncertainty and predictive generalization.</p>
+<h1 id="references">References</h1>
+<ol>
+<li>Kaggle. <a href="https://www.kaggle.com/c/house-prices-advanced-regression-techniques">House Prices — Advanced Regression Techniques</a>. Dataset and variable descriptions.</li>
+<li>De Cock, D. (2011). Ames, Iowa: Alternative to the Boston Housing Data as an End of Semester Regression Project. <em>Journal of Statistics Education</em>, 19(3). <a href="https://doi.org/10.1080/10691898.2011.11889627">doi:10.1080/10691898.2011.11889627</a>.</li>
+<li>MacKinnon, J. G., &amp; White, H. (1985). Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties. <em>Journal of Econometrics</em>, 29(3), 305–325. <a href="https://doi.org/10.1016/0304-4076(85">doi:10.1016/0304-4076(85)90158-7</a>90158-7).</li>
+<li>Statsmodels. <a href="https://www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.OLS.html">Ordinary least squares documentation</a>.</li>
+<li>Scikit-learn. <a href="https://scikit-learn.org/stable/modules/model_evaluation.html#regression-metrics">Regression metrics</a> and <a href="https://scikit-learn.org/stable/modules/linear_model.html">linear models</a>.</li>
+<li>Rutgers University, Graduate Regression Analysis, Fall 2026. Course lectures and Bonus Homework 1 (multiple testing), 2 (optimization), 3 (prediction and regularization), and 5 (kernel trick and project progress). Course materials; not publicly redistributed.</li>
+</ol>
+</article><footer>Team IA · Rutgers University · Fall 2026<br>Figures and numerical results are drawn from the supplied project materials; Phase II is explicitly preliminary.</footer></main></div></body></html>

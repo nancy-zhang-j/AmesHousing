@@ -1,0 +1,249 @@
+---
+title: 'Ames Housing: Model Validation'
+output: html_document
+date: "2026-11-29"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message=FALSE)
+library(tidyverse)
+library(car)
+library(lmtest)
+library(sandwich)
+```
+
+# Import Data
+
+```{r importing}
+housing <- read_csv("data/train.csv", show_col_types=FALSE)
+housing <- housing %>%
+  mutate(Neighborhood = factor(Neighborhood),
+         HouseAge = YrSold - YearBuilt,
+         LogPrice=log(SalePrice))
+```
+
+# Data Preparation
+
+```{r model-data}
+reg_data <- housing %>%
+  select(SalePrice, LogPrice, Neighborhood, GrLivArea, OverallQual,
+         HouseAge, GarageCars, TotalBsmtSF, FullBath, LotArea, YrSold) %>%
+  filter(SalePrice > 0, GrLivArea > 0) %>%
+  drop_na() %>% droplevels()
+
+ref <- names(which.max(table(reg_data$Neighborhood)))
+reg_data$Neighborhood <- relevel(reg_data$Neighborhood, ref=ref)
+nrow(reg_data)
+ref
+```
+
+# Regression Models
+
+```{r models}
+m1 <- lm(LogPrice ~ Neighborhood, data=reg_data)
+m2 <- lm(LogPrice ~ GrLivArea + OverallQual + HouseAge +
+           GarageCars + TotalBsmtSF + FullBath + LotArea + factor(YrSold),
+         data = reg_data)
+m3 <- update(m2, . ~ . + Neighborhood)
+
+m_area <- update(m3, . ~ . + Neighborhood:GrLivArea)
+m_qual <- update(m3, . ~ . + Neighborhood:OverallQual)
+m_age <- update(m3, . ~ . + Neighborhood:HouseAge)
+```
+
+# Regression Diagnostics
+
+```{r diagnostics, fig.width=8, fig.height=7}
+par(mfrow=c(2,2))
+plot(m3)
+par(mfrow=c(1,1))
+```
+
+## Heteroskedasticity
+
+```{r heteroskedasticity}
+bptest(m3)
+```
+
+## Multicollinearity
+
+```{r vif}
+knitr::kable(vif(m3), digits=3)
+```
+
+## Robust Standard Errors
+
+```{r robust-se}
+#HC3 standard errors
+robust <- coeftest(m3, vcov. = vcovHC(m3, type="HC3"))
+knitr::kable(robust, digits=4)
+```
+
+## Residuals by Neighborhood
+
+```{r residual-neighborhood, fig.height=8}
+res <- reg_data %>% mutate(Residual=residuals(m3))
+
+ggplot(res, aes(x=reorder(Neighborhood, Residual, median), y=Residual)) +
+  geom_boxplot(fill="lightblue") + coord_flip() +
+  geom_hline(yintercept=0, linetype="dashed") +
+  labs(title="Residuals by Neighborhood", x="Neighborhood", y="Residual") +
+  theme_minimal()
+```
+
+# Influential Observations
+
+```{r influence}
+cook <- cooks.distance(m3)
+cutoff <- 4/nrow(reg_data)
+flag <- which(cook > cutoff)
+length(flag)
+
+plot(cook, type="h", main="Cook's Distance", ylab="Cook's Distance")
+abline(h=cutoff, col="red", lty=2)
+```
+
+```{r influential-table}
+reg_data %>% mutate(Cook=cook) %>%
+  arrange(desc(Cook)) %>%
+  select(Neighborhood, SalePrice, GrLivArea, OverallQual, Cook) %>%
+  head(10) %>% knitr::kable(digits=4)
+```
+
+# Sensitivity Analysis
+
+## Influential Observations
+
+```{r remove-influential}
+#Temporary exclusion for comparison only
+clean <- reg_data[cook <= cutoff, ] %>% droplevels()
+clean$Neighborhood <- relevel(clean$Neighborhood, ref=ref)
+m3_clean <- update(m3, data=clean)
+nrow(clean)
+```
+
+## Additional Predictors
+
+```{r additional-predictors}
+#Compare on the same complete cases
+extra <- housing %>%
+  select(all_of(names(reg_data)), OverallCond, Fireplaces, SaleCondition) %>%
+  filter(SalePrice > 0, GrLivArea > 0) %>% drop_na() %>% droplevels()
+extra$Neighborhood <- relevel(extra$Neighborhood, ref=ref)
+base_extra <- update(m3, data=extra)
+m_extra <- update(base_extra, . ~ . + OverallCond + Fireplaces + SaleCondition)
+anova(base_extra,m_extra)
+```
+
+## Neighborhood Estimate Stability
+
+```{r sensitivity-estimates, fig.height=8}
+get_nbhd <- function(m, label){
+  b <- coef(m)
+  b <- b[startsWith(names(b), "Neighborhood")]
+  data.frame(Neighborhood=sub("^Neighborhood", "", names(b)),
+             Percent=100*(exp(b)-1), Model=label)
+}
+
+sens <- bind_rows(get_nbhd(m3,"Original"),
+                  get_nbhd(m3_clean,"Without influential cases"),
+                  get_nbhd(base_extra,"Baseline on extra cases"),
+                  get_nbhd(m_extra,"Additional predictors"))
+knitr::kable(pivot_wider(sens, names_from=Model, values_from=Percent), digits=2)
+
+ggplot(sens, aes(x=Neighborhood, y=Percent, color=Model)) +
+  geom_point(position=position_dodge(width=.6)) + coord_flip() +
+  geom_hline(yintercept=0, linetype="dashed") +
+  labs(title="Sensitivity of Neighborhood Estimates", y=paste("Percent difference from",ref)) +
+  theme_minimal()
+```
+
+# Cross-Validation
+
+## Fold Assignment
+
+```{r folds}
+#Five folds, balanced within neighborhoods
+set.seed(365)
+k <- 5
+reg_data <- reg_data %>% group_by(Neighborhood) %>%
+  mutate(Fold=sample(rep(1:k, length.out=n()))) %>% ungroup()
+
+table(reg_data$Fold)
+```
+
+## Out-of-Sample Predictions
+
+```{r cv}
+forms <- list(Neighborhood=formula(m1), Housing=formula(m2),
+              Combined=formula(m3), AreaInteraction=formula(m_area),
+              QualityInteraction=formula(m_qual), AgeInteraction=formula(m_age))
+cv <- list()
+
+for(i in 1:k){
+  train <- filter(reg_data, Fold != i)
+  test <- filter(reg_data, Fold == i)
+  for(nm in names(forms)){
+    mod <- lm(forms[[nm]], data=train)
+    pred <- predict(mod, newdata=test, rankdeficient="NA")
+    #Smearing correction using training residuals only
+    dollars <- exp(pred)*mean(exp(residuals(mod)))
+    cv[[paste(i,nm)]] <- data.frame(Fold=i, Model=nm,
+       Neighborhood=test$Neighborhood, Actual=test$SalePrice,
+       Predicted=dollars, LogActual=test$LogPrice, LogPred=pred)
+  }
+}
+cv <- bind_rows(cv)
+```
+
+## Prediction Error
+
+```{r cv-metrics}
+cv_summary <- cv %>% group_by(Model) %>%
+  summarise(n=n(), MissingPred=sum(is.na(Predicted)),
+            RMSE=sqrt(mean((Actual-Predicted)^2)),
+            MAE=mean(abs(Actual-Predicted)),
+            LogRMSE=sqrt(mean((LogActual-LogPred)^2))) %>%
+  arrange(RMSE)
+knitr::kable(cv_summary, digits=2)
+```
+
+```{r cv-folds}
+fold_error <- cv %>% group_by(Model,Fold) %>%
+  summarise(RMSE=sqrt(mean((Actual-Predicted)^2)), .groups="drop")
+
+ggplot(fold_error, aes(x=Model,y=RMSE)) + geom_boxplot(fill="lightblue") +
+  geom_point() + coord_flip() + theme_minimal()
+```
+
+## Prediction Errors by Neighborhood
+
+```{r cv-neighborhood}
+nbhd_error <- cv %>% filter(Model %in% c("Housing","Combined")) %>%
+  group_by(Neighborhood,Model) %>%
+  summarise(n=n(), MAE=mean(abs(Actual-Predicted)),
+            Bias=mean(Predicted-Actual), .groups="drop")
+knitr::kable(nbhd_error, digits=2)
+```
+
+```{r cv-neighborhood-plot, fig.height=8}
+ggplot(nbhd_error, aes(x=Neighborhood, y=MAE, fill=Model)) +
+  geom_col(position="dodge") + coord_flip() +
+  labs(title="Out-of-Sample MAE by Neighborhood", y="MAE ($)") + theme_minimal()
+```
+
+# Findings
+
+## Regression Assumptions
+
+## Sensitivity of Neighborhood Estimates
+
+## Out-of-Sample Performance
+
+## Limitations
+
+# Reproducibility
+
+```{r session-info}
+sessionInfo()
+```
