@@ -1,0 +1,189 @@
+---
+title: 'Ames Housing: Regression Analysis'
+output: html_document
+date: "2026-11-29"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message=FALSE)
+library(tidyverse)
+```
+
+# Import Data
+
+```{r importing}
+housing <- read_csv("data/train.csv", show_col_types=FALSE)
+
+housing <- housing %>%
+  mutate(Neighborhood = factor(Neighborhood),
+         HouseAge = YrSold - YearBuilt,
+         LogPrice=log(SalePrice))
+```
+
+# Data Preparation
+
+```{r model-data}
+#Use the same observations for all models
+reg_data <- housing %>%
+  select(SalePrice, LogPrice, Neighborhood, GrLivArea, OverallQual,
+         HouseAge, GarageCars, TotalBsmtSF, FullBath, LotArea, YrSold) %>%
+  filter(SalePrice > 0, GrLivArea > 0) %>%
+  drop_na() %>%
+  droplevels()
+
+nrow(housing)
+nrow(reg_data)
+```
+
+```{r reference}
+#Most common neighborhood as the reference
+ref <- names(which.max(table(reg_data$Neighborhood)))
+reg_data$Neighborhood <- relevel(reg_data$Neighborhood, ref=ref)
+ref
+```
+
+# Regression Models
+
+## Neighborhood Only
+
+```{r model1}
+m1 <- lm(LogPrice ~ Neighborhood, data=reg_data)
+summary(m1)
+```
+
+## Housing Characteristics Only
+
+```{r model2}
+m2 <- lm(LogPrice ~ GrLivArea + OverallQual + HouseAge +
+           GarageCars + TotalBsmtSF + FullBath + LotArea + factor(YrSold),
+         data = reg_data)
+summary(m2)
+```
+
+## Housing Characteristics and Neighborhood
+
+```{r model3}
+m3 <- update(m2, . ~ . + Neighborhood)
+summary(m3)
+```
+
+# Model Comparison
+
+## Model Fit
+
+```{r model-comparison}
+models <- list(m1, m2, m3)
+
+fit <- data.frame(
+  Model = c("Neighborhood", "Housing characteristics", "Combined"),
+  R2 = sapply(models, function(m) summary(m)$r.squared),
+  AdjR2 = sapply(models, function(m) summary(m)$adj.r.squared),
+  ResidualSE = sapply(models, function(m) summary(m)$sigma),
+  AIC = sapply(models, AIC)
+)
+knitr::kable(fit, digits=3)
+```
+
+## Partial F-Tests
+
+```{r f-tests}
+#Does neighborhood add information?
+anova(m2,m3)
+
+#Do housing characteristics add information?
+anova(m1, m3)
+```
+
+# Neighborhood Price Differences
+
+## Unadjusted and Adjusted Estimates
+
+```{r neighborhood-estimates}
+raw <- coef(m1)[grep("^Neighborhood", names(coef(m1)))]
+adj <- coef(m3)[names(raw)]
+
+#Convert log coefficients to percentage differences
+nbhd_diff <- data.frame(
+  Neighborhood = sub("^Neighborhood", "", names(raw)),
+  Unadjusted = 100 * (exp(raw)-1),
+  Adjusted = 100 * (exp(adj)-1),
+  row.names = NULL
+)
+nbhd_diff <- nbhd_diff %>%
+  arrange(desc(Unadjusted))
+knitr::kable(nbhd_diff, digits = 2)
+```
+
+```{r neighborhood-comparison, fig.height=8}
+nbhd_diff %>%
+  mutate(Neighborhood = factor(Neighborhood, levels=rev(Neighborhood))) %>%
+  pivot_longer(c(Unadjusted, Adjusted), names_to="Model", values_to="Percent") %>%
+  ggplot(aes(x = Neighborhood,
+             y=Percent, fill=Model)) +
+  geom_col(position="dodge") + coord_flip() +
+  geom_hline(yintercept=0) +
+  labs(title="Unadjusted and Adjusted Neighborhood Price Differences",
+       x="Neighborhood", y=paste("Percent difference from", ref)) + theme_minimal()
+```
+
+## Confidence Intervals
+
+```{r neighborhood-ci}
+ci <- confint(m3)[names(adj), , drop=FALSE]
+nbhd_ci <- data.frame(Neighborhood=sub("^Neighborhood", "", names(adj)),
+                      Estimate=100*(exp(adj)-1),
+                      Lower=100*(exp(ci[,1])-1),
+                      Upper=100*(exp(ci[,2])-1), row.names=NULL)
+knitr::kable(nbhd_ci, digits=2)
+```
+
+```{r neighborhood-ci-plot, fig.height=8}
+ggplot(nbhd_ci, aes(x=reorder(Neighborhood, Estimate), y=Estimate)) +
+  geom_point(color="steelblue") +
+  geom_errorbar(aes(ymin=Lower, ymax=Upper), width=0.2) +
+  geom_hline(yintercept = 0, linetype="dashed") + coord_flip() +
+  labs(title="Adjusted Neighborhood Estimates with 95% Confidence Intervals",
+       x="Neighborhood", y=paste("Percent difference from", ref)) +
+  theme_minimal()
+```
+
+# Housing Characteristics
+
+```{r housing-coefficients}
+b <- coef(m3)
+ci <- confint(m3)
+vars <- c("GrLivArea", "OverallQual", "HouseAge", "GarageCars",
+          "TotalBsmtSF", "FullBath", "LotArea")
+#Units for interpreting the coefficients
+units <- c(100, 1, 10, 1, 100, 1, 1000)
+
+housing_est <- data.frame(Variable=vars, Unit=units,
+  Percent=100*(exp(b[vars]*units)-1),
+  Lower=100*(exp(ci[vars,1]*units)-1),
+  Upper=100*(exp(ci[vars,2]*units)-1), row.names=NULL)
+knitr::kable(housing_est, digits=2)
+```
+
+# Initial Model Diagnostics
+
+```{r diagnostics, fig.width=8, fig.height=7}
+par(mfrow=c(2,2))
+plot(m3)
+par(mfrow = c(1,1))
+```
+
+# Findings
+
+## Neighborhood Price Differences
+
+## Housing Characteristics
+
+## Model Comparison
+
+## Model Limitations
+
+# Reproducibility
+
+```{r session-info}
+sessionInfo()
+```
