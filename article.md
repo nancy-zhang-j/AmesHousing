@@ -235,7 +235,7 @@ Beyond square footage, quality, age and garage capacity materially change the es
 
 1. Kaggle. [House Prices — Advanced Regression Techniques](https://www.kaggle.com/c/house-prices-advanced-regression-techniques). Dataset and variable descriptions.
 2. De Cock, D. (2011). Ames, Iowa: Alternative to the Boston Housing Data as an End of Semester Regression Project. *Journal of Statistics Education*, 19(3). [doi:10.1080/10691898.2011.11889627](https://doi.org/10.1080/10691898.2011.11889627).
-3. MacKinnon, J. G., & White, H. (1985). Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties. *Journal of Econometrics*, 29(3), 305–325. [doi:10.1016/0304-4076(85)90158-7](https://doi.org/10.1016/0304-4076(85)90158-7).
+3. MacKinnon, J. G., & White, H. (1985). Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties. *Journal of Econometrics*, 29(3), 305–325. [doi:10.1016/0304-4076(85)90158-7](https://doi.org/10.1016/0304-4076%2885%2990158-7).
 4. Statsmodels. [Ordinary least squares documentation](https://www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.OLS.html).
 5. Scikit-learn. [Regression metrics](https://scikit-learn.org/stable/modules/model_evaluation.html#regression-metrics) and [linear models](https://scikit-learn.org/stable/modules/linear_model.html).
 6. Rutgers University, Graduate Regression Analysis, Fall 2026. Course lectures and Bonus Homework 1 (multiple testing), 2 (optimization), 3 (prediction and regularization), and 5 (kernel trick and project progress). Course materials; not publicly redistributed.

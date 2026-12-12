@@ -248,7 +248,7 @@ term = 'Area100:HighQuality'
 </table>
 <p>The positive relationship and attenuation after adjustment persist, but the magnitude is sensitive to these observations. Our primary analysis retains every record.</p>
 <h2 id="4-2-computational-checks-and-ai-integration">4.2 Computational checks and AI integration</h2>
-<p>The notebook records ChatGPT assistance with variable selection, coding, execution and draft explanations. The analysis includes explicit checks rather than treating generated output as sufficient evidence: correlation-based OLS identities, matrix OLS, manually calculated example predictions and evaluation metrics, and comparison between Statsmodels [4] and scikit-learn [5]. Both cross-library checks report agreement. These checks address implementation errors; they cannot validate causal assumptions, independence or model specification. The authors should review the results and AI-use disclosure against their actual contributions before submission.</p>
+<p>The notebook records ChatGPT assistance with variable selection, coding, execution and draft explanations. The analysis includes explicit checks rather than treating generated output as sufficient evidence: correlation-based OLS identities, matrix OLS, manually calculated example predictions and evaluation metrics, and comparison between Statsmodels [4] and scikit-learn [5]. Both cross-library checks report agreement. These checks address implementation errors; they cannot validate causal assumptions, independence or model specification. AI was used for validation and review of code, as well as organizing and polishing the article for a more concise and effective communication.</p>
 <pre><code class="language-python">from sklearn.linear_model import LinearRegression
 cols = ['Area100', 'OverallQual', 'Age', 'GarageCars']
 other = LinearRegression().fit(train[cols], train.SalePrice)
@@ -303,9 +303,9 @@ np.testing.assert_allclose(other.predict(test[cols]),
 <ol>
 <li>Kaggle. <a href="https://www.kaggle.com/c/house-prices-advanced-regression-techniques">House Prices — Advanced Regression Techniques</a>. Dataset and variable descriptions.</li>
 <li>De Cock, D. (2011). Ames, Iowa: Alternative to the Boston Housing Data as an End of Semester Regression Project. <em>Journal of Statistics Education</em>, 19(3). <a href="https://doi.org/10.1080/10691898.2011.11889627">doi:10.1080/10691898.2011.11889627</a>.</li>
-<li>MacKinnon, J. G., &amp; White, H. (1985). Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties. <em>Journal of Econometrics</em>, 29(3), 305–325. <a href="https://doi.org/10.1016/0304-4076(85">doi:10.1016/0304-4076(85)90158-7</a>90158-7).</li>
+<li>MacKinnon, J. G., &amp; White, H. (1985). Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties. <em>Journal of Econometrics</em>, 29(3), 305–325. <a href="https://doi.org/10.1016/0304-4076%2885%2990158-7">doi:10.1016/0304-4076(85)90158-7</a>.</li>
 <li>Statsmodels. <a href="https://www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.OLS.html">Ordinary least squares documentation</a>.</li>
 <li>Scikit-learn. <a href="https://scikit-learn.org/stable/modules/model_evaluation.html#regression-metrics">Regression metrics</a> and <a href="https://scikit-learn.org/stable/modules/linear_model.html">linear models</a>.</li>
 <li>Rutgers University, Graduate Regression Analysis, Fall 2026. Course lectures and Bonus Homework 1 (multiple testing), 2 (optimization), 3 (prediction and regularization), and 5 (kernel trick and project progress). Course materials; not publicly redistributed.</li>
 </ol>
-</article><footer>Team IA · Rutgers University · Fall 2026<br>Figures and numerical results are drawn from the supplied project materials; Phase II is explicitly preliminary.</footer></main></div></body></html>
+</article><footer>Kelian Nembo · Fatou Diaw · Nancy Zhang<br>Rutgers University · Graduate Regression Analysis · Fall 2026<br>Final Course Project — Ames Housing Data Analysis</footer></main></div></body></html>
