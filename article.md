@@ -180,7 +180,7 @@ The positive relationship and attenuation after adjustment persist, but the magn
 
 ## 4.2 Computational checks and AI integration
 
-The notebook records ChatGPT assistance with variable selection, coding, execution and draft explanations. The analysis includes explicit checks rather than treating generated output as sufficient evidence: correlation-based OLS identities, matrix OLS, manually calculated example predictions and evaluation metrics, and comparison between Statsmodels [4] and scikit-learn [5]. Both cross-library checks report agreement. These checks address implementation errors; they cannot validate causal assumptions, independence or model specification. The authors should review the results and AI-use disclosure against their actual contributions before submission.
+The notebook records ChatGPT assistance with variable selection, coding, execution and draft explanations. The analysis includes explicit checks rather than treating generated output as sufficient evidence: correlation-based OLS identities, matrix OLS, manually calculated example predictions and evaluation metrics, and comparison between Statsmodels [4] and scikit-learn [5]. Both cross-library checks report agreement. These checks address implementation errors; they cannot validate causal assumptions, independence or model specification. AI was used for validation and review of code, as well as organizing and polishing the article for a more concise and effective communication.
 
 ```python
 from sklearn.linear_model import LinearRegression
